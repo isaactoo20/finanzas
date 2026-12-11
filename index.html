@@ -388,6 +388,7 @@
             <label class="text-xs text-zinc-400 block mb-1">Estado</label>
             <select id="txStatus" class="w-full bg-surface border border-border rounded-lg px-3 py-2 text-sm focus:border-zinc-400 focus:outline-none">
               <option value="PENDIENTE">Pendiente</option>
+              <option value="ABONADO">Abonado</option>
               <option value="PAGADO">Pagado</option>
             </select>
           </div>
@@ -763,10 +764,12 @@
 
     function toggleStatus(id) {
       const tx = state.transactions.find(t => t.id === id);
-      if (tx) {
-        tx.status = tx.status === 'PAGADO' ? 'PENDIENTE' : 'PAGADO';
-        persistData();
-      }
+      if (!tx) return;
+
+      const order = ['PENDIENTE', 'ABONADO', 'PAGADO'];
+      const currentIdx = order.indexOf(tx.status);
+      tx.status = order[(currentIdx + 1) % order.length];
+      persistData();
     }
 
     function deleteTransaction(id) {
@@ -779,7 +782,7 @@
       const label = methodId === 'EFECTIVO' ? 'Efectivo/Débito' : (state.cards.find(c => c.id === methodId)?.name || 'Tarjeta');
       if (!confirm(`¿Marcar como PAGADOS todos los gastos pendientes de ${label} en el corte ${cycle}?`)) return;
       state.transactions.forEach(tx => {
-        if (tx.method === methodId && tx.cycle === cycle && tx.status === 'PENDIENTE') {
+        if (tx.method === methodId && tx.cycle === cycle && tx.status !== 'PAGADO') {
           tx.status = 'PAGADO';
         }
       });
@@ -843,8 +846,8 @@
       
       // Pendiente de TC en el corte seleccionado (o global si está en modo todo)
       const pendingCC = scoped
-        .filter(t => t.type === 'GASTO' && t.method !== 'EFECTIVO' && t.status === 'PENDIENTE')
-        .reduce((a, b) => a + b.amount, 0);
+      .filter(t => t.type === 'GASTO' && t.method !== 'EFECTIVO' && t.status !== 'PAGADO')
+      .reduce((a, b) => a + b.amount, 0);
 
       document.getElementById('kpiIncome').innerText = `$${income.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       document.getElementById('kpiExpense').innerText = `$${expense.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -900,7 +903,7 @@
       const cardsHtml = state.cards.map(card => {
         // Deuda pendiente total de la tarjeta (histórica no pagada)
         const totalPending = state.transactions
-          .filter(t => t.method === card.id && t.type === 'GASTO' && t.status === 'PENDIENTE')
+          .filter(t => t.method === card.id && t.type === 'GASTO' && t.status !== 'PAGADO')
           .reduce((acc, t) => acc + t.amount, 0);
 
         // Gasto en el corte seleccionado
@@ -1001,18 +1004,32 @@
         // Calcular pendientes completos del grupo (incluso si están paginados)
         const fullGroupItems = filtered.filter(t => t.method === group.method && t.cycle === group.cycle);
         const pendingTotal = fullGroupItems
-          .filter(i => i.type === 'GASTO' && i.status === 'PENDIENTE')
+          .filter(i => i.type === 'GASTO' && i.status !== 'PAGADO')
           .reduce((a, b) => a + b.amount, 0);
 
         const rowsHtml = group.items.map(tx => {
           const isPaid = tx.status === 'PAGADO';
+          const isPartial = tx.status === 'ABONADO';
           const isIncome = tx.type === 'INGRESO';
+
+          const statusText = isPaid ? 'Pagado' : (isPartial ? 'Abonado' : 'Pendiente');
+          const statusClass = isPaid
+            ? 'text-zinc-500'
+            : (isPartial ? 'text-sky-400 font-medium' : 'text-amber-400/90 font-medium');
+
+          const checkBtnClass = isPaid
+            ? 'bg-zinc-800 border-zinc-700 text-emerald-400'
+            : (isPartial
+                ? 'bg-sky-500/15 border-sky-400/70 text-sky-400'
+                : 'border-zinc-600 text-transparent hover:border-zinc-400');
+
+          const checkIcon = isPaid ? 'check' : (isPartial ? 'minus' : 'check');
 
           return `
             <div class="group flex items-center justify-between py-3 px-3.5 hover:bg-elevated/60 transition border-b border-border/60 last:border-b-0">
               <div class="flex items-center gap-3 min-w-0">
-                <button onclick="toggleStatus('${tx.id}')" class="shrink-0 w-5 h-5 rounded-md flex items-center justify-center border transition ${isPaid ? 'bg-zinc-800 border-zinc-700 text-emerald-400' : 'border-zinc-600 text-transparent hover:border-zinc-400'}" title="${isPaid ? 'Marcar pendiente' : 'Marcar pagado'}">
-                  <i data-lucide="check" class="w-3 h-3"></i>
+                <button onclick="toggleStatus('${tx.id}')" class="shrink-0 w-5 h-5 rounded-md flex items-center justify-center border transition ${checkBtnClass}" title="Cambiar estado (Pendiente / Abonado / Pagado)">
+                  <i data-lucide="${checkIcon}" class="w-3 h-3"></i>
                 </button>
                 <div class="min-w-0">
                   <p class="text-sm font-medium truncate ${isPaid && !isIncome ? 'text-zinc-500 line-through' : 'text-zinc-100'}">${tx.desc}</p>
@@ -1020,7 +1037,7 @@
                     <span class="tabular-nums">${tx.date}</span>
                     <span>•</span>
                     <span>${tx.category}</span>
-                    <span class="${isPaid ? 'text-zinc-500' : 'text-amber-400/90 font-medium'}">• ${tx.status === 'PAGADO' ? 'Pagado' : 'Pendiente'}</span>
+                    <span class="${statusClass}">• ${statusText}</span>
                   </div>
                 </div>
               </div>
