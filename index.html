@@ -1168,15 +1168,20 @@
 
     async function syncWithGoogleSheets() {
       if (!state.sheetsUrl) return;
-      const icons = document.querySelectorAll('#btnSyncDesktop i, #btnSyncMobile i');
-      icons.forEach(i => i.classList.add('animate-spin'));
+      const syncBtns = document.querySelectorAll('#btnSyncDesktop, #btnSyncMobile');
+      const setSpinning = (active) => {
+        syncBtns.forEach(btn => {
+          const icon = btn.querySelector('svg, i');
+          if (icon) icon.classList.toggle('animate-spin', active);
+        });
+      };
+    
+      setSpinning(true);
       try {
         const res = await fetch(state.sheetsUrl);
         const data = await res.json();
         if (data.cards) state.cards = data.cards;
-        if (data.transactions) {
-          state.transactions = sanitizeTransactions(data.transactions);
-        }
+        if (data.transactions) state.transactions = sanitizeTransactions(data.transactions);
         state.transactions.sort((a, b) => b.date.localeCompare(a.date));
         localStorage.setItem('fin_cards', JSON.stringify(state.cards));
         localStorage.setItem('fin_txs', JSON.stringify(state.transactions));
@@ -1186,7 +1191,7 @@
         console.error(err);
         alert('Error al conectar con Google Sheets. Verifica la URL de Apps Script.');
       } finally {
-        icons.forEach(i => i.classList.remove('animate-spin'));
+        setSpinning(false);
       }
     }
 
