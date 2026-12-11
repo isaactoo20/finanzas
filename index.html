@@ -488,7 +488,7 @@
 
     let state = {
       cards: JSON.parse(localStorage.getItem('fin_cards')) || [],
-      transactions: JSON.parse(localStorage.getItem('fin_txs')) || [],
+      transactions: sanitizeTransactions(JSON.parse(localStorage.getItem('fin_txs')) || []),
       sheetsUrl: localStorage.getItem('fin_sheets_url') || '',
       activeTab: 'overview',
       selectedCycle: defaultCycle, // 'YYYY-MM'
@@ -1098,6 +1098,57 @@
       }
     }
 
+    function normalizeDateStr(val) {
+      if (!val) return '';
+      const str = String(val).trim();
+      // Si ya es YYYY-MM-DD
+      if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+      // Si es ISO (ej. 2026-12-11T06:00:00.000Z) o Date string
+      const d = new Date(str);
+      if (!isNaN(d.getTime())) {
+        const y = d.getUTCFullYear();
+        const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(d.getUTCDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+      return str.slice(0, 10);
+    }
+
+    function normalizeCycleStr(val, dateStr, methodId) {
+      if (val) {
+        const str = String(val).trim();
+        if (/^\d{4}-\d{2}$/.test(str)) return str;
+        const d = new Date(str);
+        if (!isNaN(d.getTime())) {
+          const y = d.getUTCFullYear();
+          const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+          return `${y}-${m}`;
+        }
+        if (/^\d{4}-\d{2}/.test(str)) return str.slice(0, 7);
+      }
+      return calculateBillingCycle(normalizeDateStr(dateStr), methodId);
+    }
+
+    function sanitizeTransactions(list) {
+      return (list || []).map(tx => {
+        const cleanDate = normalizeDateStr(tx.date);
+        const cleanMethod = String(tx.method || 'EFECTIVO').trim();
+        const cleanCycle = normalizeCycleStr(tx.cycle, cleanDate, cleanMethod);
+        return {
+          ...tx,
+          id: String(tx.id),
+          type: String(tx.type || 'GASTO').toUpperCase(),
+          amount: parseFloat(tx.amount) || 0,
+          date: cleanDate,
+          desc: String(tx.desc || ''),
+          method: cleanMethod,
+          category: String(tx.category || 'Otros'),
+          status: String(tx.status || 'PENDIENTE').toUpperCase(),
+          cycle: cleanCycle
+        };
+      });
+    }
+
     async function syncWithGoogleSheets() {
       if (!state.sheetsUrl) return;
       const icons = document.querySelectorAll('#btnSyncDesktop i, #btnSyncMobile i');
@@ -1106,7 +1157,9 @@
         const res = await fetch(state.sheetsUrl);
         const data = await res.json();
         if (data.cards) state.cards = data.cards;
-        if (data.transactions) state.transactions = data.transactions;
+        if (data.transactions) {
+          state.transactions = sanitizeTransactions(data.transactions);
+        }
         state.transactions.sort((a, b) => b.date.localeCompare(a.date));
         localStorage.setItem('fin_cards', JSON.stringify(state.cards));
         localStorage.setItem('fin_txs', JSON.stringify(state.transactions));
